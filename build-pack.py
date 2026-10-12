@@ -216,11 +216,12 @@ RAIN_TRAIL = [(225, 255, 225), (70, 255, 100), (35, 205, 70), (20, 150, 50), (12
 RAIN_SEED = 7             # fixes the lane layout so every rebuild is the same animation
 RAIN_FLICKER = 0.3        # chance per frame that a trail pixel dims a step: a glyph changing
 # The four darkest vanilla colours draw the spear's edge. The first render let rain run over
-# them and the head dissolved into a green blob, so the outline never streams.
+# them and the head dissolved into a green blob, so the outline never streams. A texture whose
+# outline is lighter passes its own cut-off: the mace's edge grey is 82.
 RAIN_OUTLINE_BELOW = 70
 
 
-def coderain(w, h, pixels, frames):
+def coderain(w, h, pixels, frames, outline_below=RAIN_OUTLINE_BELOW):
     """
     Stack `frames` vertically. Drops travel ALONG the spear, tip to hand, rather than down the
     picture, so the flow still reads correctly once the in-hand model rotates the texture.
@@ -257,7 +258,7 @@ def coderain(w, h, pixels, frames):
                 if lane not in lanes:
                     lanes[lane] = (rnd.randrange(period), 1 if rnd.random() < 0.55 else 2)
                 phase, drops = lanes[lane]
-                if max(r, g, b) >= RAIN_OUTLINE_BELOW:
+                if max(r, g, b) >= outline_below:
                     head = (frame * 2 + phase) % period
                     behind = min(((head + k * period // drops - t) % period) // 2
                                  for k in range(drops))
@@ -288,7 +289,7 @@ def main():
     write_json(os.path.join(OUT, "pack.mcmeta"), {
         "pack": {
             "pack_format": PACK_FORMAT,
-            "description": "BloodForge — rainbow God Spear and God Mace, eye-trimmed God Axe, code-rain Hacker Spear"
+            "description": "BloodForge — rainbow God Spear and God Mace, eye-trimmed God Axe, code-rain Hacker Spear and Hacker Mace"
         }
     })
 
@@ -387,6 +388,23 @@ def main():
     write_json(os.path.join(OUT, "assets/bloodforge/models/item/hacker_spear_in_hand.json"), {
         "parent": "minecraft:item/spear_in_hand",
         "textures": {"layer0": "bloodforge:item/hacker_spear_in_hand"}
+    })
+
+    # The Hacker Mace (2026-10-12): the spear's code rain on the vanilla mace. One texture, like
+    # the God Mace, and the same handheld_mace parent for its grip and swing arc. The mace's
+    # edge grey is 82, lighter than the spear's, hence its own outline cut-off.
+    w, h, px = read_png(os.path.join(tex_in, "mace.png"))
+    nw, nh, npx = coderain(w, h, px, 16, outline_below=90)
+    write_png(os.path.join(OUT, "assets/bloodforge/textures/item/hacker_mace.png"), nw, nh, npx)
+    write_json(os.path.join(OUT, "assets/bloodforge/textures/item/hacker_mace.png.mcmeta"),
+               {"animation": {"frametime": FRAMETIME}})
+    print("  texture %-20s %dx%d -> %dx%d (16 frames, code rain)" % ("hacker_mace", w, h, nw, nh))
+    write_json(os.path.join(OUT, "assets/bloodforge/items/hacker_mace.json"), {
+        "model": {"type": "minecraft:model", "model": "bloodforge:item/hacker_mace"}
+    })
+    write_json(os.path.join(OUT, "assets/bloodforge/models/item/hacker_mace.json"), {
+        "parent": "minecraft:item/handheld_mace",
+        "textures": {"layer0": "bloodforge:item/hacker_mace"}
     })
 
     zip_path = OUT + ".zip"

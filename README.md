@@ -3,7 +3,7 @@
 Server-pushed resource pack for a private Minecraft 1.21.11 Paper server.
 
 Gives the **God Spear** and the **God Mace** animated rainbow textures, and the **God Axe** — a
-netherite axe — an eye armor-trim motif in diamond. The **Hacker Spear** gets green code rain. The weapons opt in via the vanilla `item_model` item
+netherite axe — an eye armor-trim motif in diamond. The **Hacker Spear** and **Hacker Mace** get green code rain. The weapons opt in via the vanilla `item_model` item
 component, so ordinary spears, maces and axes are untouched.
 
 The pack carries delight, never meaning: a player who declines it sees plain vanilla items and
