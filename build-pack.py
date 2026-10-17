@@ -10,7 +10,7 @@ No third-party dependencies: PIL is not available here, so PNG decode/encode is 
 Vanilla item textures are palette-indexed (colour type 3); output is RGBA (colour type 6)
 because animation frames need per-frame colour.
 """
-import json, struct, zlib, os, sys, hashlib, colorsys, random
+import json, struct, zlib, os, sys, hashlib, colorsys, random, math
 
 CLIENT_JAR = os.path.expanduser(
     "~/Library/Application Support/minecraft/versions/1.21.11/1.21.11.jar")
@@ -270,7 +270,134 @@ def coderain(w, h, pixels, frames, outline_below=RAIN_OUTLINE_BELOW):
     return w, h * frames, out
 
 
+# ---------------------------------------------------------------- sea spear
+
+SEA_SEED = 11             # fixes which lanes carry bubbles, so every rebuild is the same loop
+
+
+def seaspear(w, h, pixels, frames, drops=2):
+    """
+    The Blub Spear's art (2026-10-17): the vanilla COPPER spear, sea-worn to teal at the hand and
+    aqua-blue at the tip, with bubbles rising ALONG the spear, hand to tip — the opposite way to
+    the Hacker Spear's code rain, which runs tip to hand. Same lane geometry as coderain, so the
+    flow still reads once the in-hand model rotates the texture, and the same seamless 2*frames
+    cycle. The outline (the darkest pixels) never carries a bubble, so the silhouette holds.
+    """
+    vals = [max(p[:3]) / 255.0 for p in pixels if p[3] > 0]
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or 1.0
+    tip_left = pixels[0][3] > 0 or pixels[w][3] > 0
+    period = frames * 2
+    rnd = random.Random(SEA_SEED)
+    lanes = {}
+    out = []
+    for frame in range(frames):
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = pixels[y * w + x]
+                if a == 0:
+                    out.append((0, 0, 0, 0))
+                    continue
+                if tip_left:
+                    lane, t = x - y, x + y
+                else:
+                    lane, t = x + y, y - x + (w - 1)
+                along = t / float(w + h - 2)          # 0 at the tip, 1 at the hand
+                norm = (max(r, g, b) / 255.0 - lo) / span
+                # Ocean blue at the tip, sea-green at the hand: a plain cyan would read as a
+                # vanilla diamond spear, so the sweep is wide on purpose.
+                hue = 0.59 - 0.15 * along
+                nr, ng, nb = colorsys.hsv_to_rgb(hue, 0.85, 0.28 + 0.72 * norm)
+                colour = (int(nr * 255), int(ng * 255), int(nb * 255))
+                if lane not in lanes:
+                    lanes[lane] = (rnd.randrange(period), rnd.random() < 0.8)
+                phase, carries = lanes[lane]
+                if carries and norm > 0.25:
+                    # The bubble climbs: t falls toward the tip as the frames advance.
+                    head = (phase - frame * 2) % period
+                    gap = (t - head) % (period // drops)
+                    if gap == 0:
+                        colour = (235, 255, 255)
+                    elif gap == 2:
+                        colour = (150, 235, 255)
+                out.append(colour + (a,))
+    return w, h * frames, out
+
+
 # ---------------------------------------------------------------- build
+
+# ---------------------------------------------------------------- bubbles
+
+def bubble(size, frames, style):
+    """
+    The Blub Sphere's art (2026-10-17), drawn from nothing rather than recoloured: vanilla has
+    no bubble item to start from. Every frame is a disc on a size x size canvas, stacked
+    vertically for the animation.
+
+    style "orb":    the weapon itself. An opaque sea-blue sphere, lighter in the middle,
+                    a dark rim for the pixel-art outline, a soap-film rainbow sliding round its
+                    edge, a white shine top-left, and three tiny bubbles rising inside.
+    style "bubble": a shot in flight. Mostly see-through, an iridescent skin, the same shine.
+    style "mega":   the tier X Mega Blub: the bubble, deeper blue and fuller.
+    """
+    c = (size - 1) / 2.0
+    r = size / 2.0 - 0.5
+    out = []
+    risers = [(0.35, 0.0), (0.62, 0.37), (0.48, 0.71)]   # (x as a share of width, phase)
+
+    def inside(x, y):
+        return 0 <= x < size and 0 <= y < size and ((x - c) ** 2 + (y - c) ** 2) ** 0.5 / r <= 1.0
+
+    def edge(x, y):
+        # A pixel of the disc with any side-neighbour outside it: one unbroken outline ring.
+        return any(not inside(x + ox, y + oy) for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+    for f in range(frames):
+        t = f / float(frames)
+        for y in range(size):
+            for x in range(size):
+                dx, dy = x - c, y - c
+                d = (dx * dx + dy * dy) ** 0.5 / r
+                if d > 1.0:
+                    out.append((0, 0, 0, 0))
+                    continue
+                angle = (math.atan2(dy, dx) / (2 * math.pi)) % 1.0
+                hue = (angle + t) % 1.0
+                fr, fg, fb = colorsys.hsv_to_rgb(hue, 0.55, 1.0)       # soap film
+                shine = ((x - c * 0.62) ** 2 + (y - c * 0.55) ** 2) ** 0.5 / r
+                if style == "orb":
+                    k = d ** 1.6
+                    br, bg, bb = 140 * (1 - k) + 25 * k, 230 * (1 - k) + 95 * k, 255 * (1 - k) + 205 * k
+                    if d > 0.72:
+                        m = min(1.0, (d - 0.72) / 0.2) * 0.55
+                        br, bg, bb = br * (1 - m) + fr * 255 * m, bg * (1 - m) + fg * 255 * m, bb * (1 - m) + fb * 255 * m
+                    if edge(x, y):
+                        br, bg, bb = 18, 55, 140
+                    a = 255
+                else:
+                    deep = style == "mega"
+                    if d > 0.74:
+                        br, bg, bb = fr * 255, fg * 255, fb * 255
+                        if deep:
+                            br, bg, bb = br * 0.55 + 40 * 0.45, bg * 0.55 + 120 * 0.45, bb * 0.55 + 255 * 0.45
+                        a = 235
+                    else:
+                        br, bg, bb = (90, 170, 255) if deep else (170, 235, 255)
+                        a = 120 if deep else 70
+                if shine < 0.22:
+                    br, bg, bb, a = 255, 255, 255, 255
+                elif shine < 0.34:
+                    br, bg, bb = br * 0.4 + 255 * 0.6, bg * 0.4 + 255 * 0.6, bb * 0.4 + 255 * 0.6
+                    a = max(a, 200)
+                if style == "orb":
+                    for share, phase in risers:
+                        rx = share * (size - 1)
+                        ry = (size - 2) - ((t + phase) % 1.0) * (size - 4)
+                        if abs(x - rx) < 0.75 and abs(y - ry) < 0.75 and d < 0.85:
+                            br, bg, bb = 225, 250, 255
+                out.append((int(round(min(255, br))), int(round(min(255, bg))),
+                            int(round(min(255, bb))), a))
+    return size, size * frames, out
+
 
 def write_json(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -289,7 +416,7 @@ def main():
     write_json(os.path.join(OUT, "pack.mcmeta"), {
         "pack": {
             "pack_format": PACK_FORMAT,
-            "description": "BloodForge — rainbow God Spear and God Mace, eye-trimmed God Axe, code-rain Hacker Spear and Hacker Mace"
+            "description": "BloodForge — rainbow God Spear and God Mace, eye-trimmed God Axe, code-rain Hacker Spear and Hacker Mace, Blub Sphere and Blub Spear"
         }
     })
 
@@ -405,6 +532,56 @@ def main():
     write_json(os.path.join(OUT, "assets/bloodforge/models/item/hacker_mace.json"), {
         "parent": "minecraft:item/handheld_mace",
         "textures": {"layer0": "bloodforge:item/hacker_mace"}
+    })
+
+    # The Blub Sphere (2026-10-17): the orb itself, and the bubbles it fires. A snowball wears
+    # the bubble model in flight, so a shot looks like a bubble, not a flying heart of the sea.
+    for name, style in [("blub_sphere", "orb"), ("bubble", "bubble"), ("mega_bubble", "mega")]:
+        bw, bh, bpx = bubble(16, 16, style)
+        write_png(os.path.join(OUT, "assets/bloodforge/textures/item/%s.png" % name), bw, bh, bpx)
+        write_json(os.path.join(OUT, "assets/bloodforge/textures/item/%s.png.mcmeta" % name),
+                   {"animation": {"frametime": FRAMETIME}})
+        write_json(os.path.join(OUT, "assets/bloodforge/items/%s.json" % name), {
+            "model": {"type": "minecraft:model", "model": "bloodforge:item/%s" % name}
+        })
+        write_json(os.path.join(OUT, "assets/bloodforge/models/item/%s.json" % name), {
+            "parent": "minecraft:item/generated",
+            "textures": {"layer0": "bloodforge:item/%s" % name}
+        })
+        print("  texture %-20s 16x16 -> %dx%d (16 frames, %s)" % (name, bw, bh, style))
+
+    # The Blub Spear (2026-10-17): the copper spear, sea-worn, bubbles rising hand to tip. Two
+    # textures and the God Spear's select structure, like every spear here.
+    for name, src_name, frames, frametime in [
+            ("blub_spear", "copper_spear", 16, 2),
+            ("blub_spear_in_hand", "copper_spear_in_hand", 32, 1)]:
+        w, h, px = read_png(os.path.join(tex_in, src_name + ".png"))
+        # The in-hand shaft is a single lane or two, so it carries more bubbles per lane.
+        nw, nh, npx = seaspear(w, h, px, frames, drops=2 if frames == 16 else 4)
+        write_png(os.path.join(OUT, "assets/bloodforge/textures/item", name + ".png"), nw, nh, npx)
+        write_json(os.path.join(OUT, "assets/bloodforge/textures/item", name + ".png.mcmeta"),
+                   {"animation": {"frametime": frametime}})
+        print("  texture %-20s %dx%d -> %dx%d (%d frames, sea spear)" % (name, w, h, nw, nh, frames))
+    write_json(os.path.join(OUT, "assets/bloodforge/items/blub_spear.json"), {
+        "model": {
+            "type": "minecraft:select",
+            "property": "minecraft:display_context",
+            "cases": [{
+                "when": ["gui", "ground", "fixed", "on_shelf"],
+                "model": {"type": "minecraft:model", "model": "bloodforge:item/blub_spear"}
+            }],
+            "fallback": {"type": "minecraft:model",
+                         "model": "bloodforge:item/blub_spear_in_hand"}
+        },
+        "swap_animation_scale": 1.95
+    })
+    write_json(os.path.join(OUT, "assets/bloodforge/models/item/blub_spear.json"), {
+        "parent": "minecraft:item/generated",
+        "textures": {"layer0": "bloodforge:item/blub_spear"}
+    })
+    write_json(os.path.join(OUT, "assets/bloodforge/models/item/blub_spear_in_hand.json"), {
+        "parent": "minecraft:item/spear_in_hand",
+        "textures": {"layer0": "bloodforge:item/blub_spear_in_hand"}
     })
 
     zip_path = OUT + ".zip"
