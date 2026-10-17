@@ -413,9 +413,16 @@ def main():
               "assets/bloodforge/items"]:
         os.makedirs(os.path.join(OUT, d), exist_ok=True)
 
+    # 1.21.9+ refuses the metadata of a pack declaring a format above 64 unless it also states
+    # min_format and max_format (client log: "missing mandatory fields min_format and
+    # max_format"). Found 2026-10-17: every client had logged that error since v1.0. The pack
+    # still loaded in spite of it, which is why it went unnoticed; pack_format stays for older
+    # readers.
     write_json(os.path.join(OUT, "pack.mcmeta"), {
         "pack": {
             "pack_format": PACK_FORMAT,
+            "min_format": PACK_FORMAT,
+            "max_format": PACK_FORMAT,
             "description": "BloodForge — rainbow God Spear and God Mace, eye-trimmed God Axe, code-rain Hacker Spear and Hacker Mace, Blub Sphere and Blub Spear"
         }
     })
