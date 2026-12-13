@@ -114,6 +114,16 @@ def read_png(path):
     if ctype == 6:
         px = _unfilter(raw, w, h, 4)
         return w, h, [tuple(px[i:i + 4]) for i in range(0, len(px), 4)]
+    if ctype == 0:
+        # Plain grey, the vanilla iron ingot (2026-12-13). Transparency, if any, is one grey
+        # value named in tRNS.
+        px = _unfilter(raw, w, h, 1)
+        clear = struct.unpack('>H', trns[:2])[0] if trns else None
+        return w, h, [(v, v, v, 0 if v == clear else 255) for v in px]
+    if ctype == 4:
+        # Grey plus alpha.
+        px = _unfilter(raw, w, h, 2)
+        return w, h, [(px[i], px[i], px[i], px[i + 1]) for i in range(0, len(px), 2)]
     raise ValueError("unsupported colour type %d" % ctype)
 
 
@@ -399,6 +409,54 @@ def bubble(size, frames, style):
     return size, size * frames, out
 
 
+# ---------------------------------------------------------------- throwing disc
+
+DISC_TEETH = 8            # saw teeth around the blade
+
+
+def throwing_disc(palette_px):
+    """
+    The Throwing Disc (2026-12-13), drawn from nothing, seen from above: a bladed ring with a
+    saw-toothed edge, a groove, a grip rim and a hole in the middle, so it reads as a thrown
+    blade and never as a music record. It is shaded in the colours of the material's own
+    vanilla item (copper ingot, iron ingot, gold ingot, diamond, netherite ingot): every opaque
+    colour of that texture, darkest to brightest, is the ramp the shading picks from.
+    """
+    ramp = sorted({p[:3] for p in palette_px if p[3] > 0},
+                  key=lambda c: 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2])
+
+    def shade(v):
+        v = max(0.0, min(1.0, v))
+        return ramp[int(round(v * (len(ramp) - 1)))]
+
+    size, c = 16, 7.5
+    out = []
+    for y in range(size):
+        for x in range(size):
+            dx, dy = x - c, y - c
+            r = math.hypot(dx, dy)
+            ang = math.atan2(dy, dx)
+            # each tooth rises slowly and drops sharply, like a saw blade spun clockwise
+            tooth = ((ang / (2 * math.pi)) * DISC_TEETH) % 1.0
+            edge = 5.2 + 2.6 * tooth
+            light = math.cos(ang - math.radians(-135))   # lit from the upper left
+            if r > edge or r < 1.1:
+                out.append((0, 0, 0, 0))
+                continue
+            if r > edge - 0.75:
+                v = 0.12                                    # outline, so the teeth read
+            elif r > 4.7:
+                v = 0.92 + 0.08 * light                     # the sharpened blade
+            elif r > 3.9:
+                v = 0.25                                    # the groove
+            elif r > 1.9:
+                v = 0.50 + 0.25 * light                     # the body
+            else:
+                v = 0.08                                    # the grip rim around the hole
+            out.append(shade(v) + (255,))
+    return size, size, out
+
+
 def write_json(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w') as f:
@@ -423,7 +481,7 @@ def main():
             "pack_format": PACK_FORMAT,
             "min_format": PACK_FORMAT,
             "max_format": PACK_FORMAT,
-            "description": "BloodForge — rainbow God Spear and God Mace, eye-trimmed God Axe, code-rain Hacker Spear and Hacker Mace, Blub Sphere and Blub Spear"
+            "description": "BloodForge — rainbow God Spear and God Mace, eye-trimmed God Axe, code-rain Hacker Spear and Hacker Mace, Blub Sphere and Blub Spear, Throwing Discs"
         }
     })
 
@@ -591,6 +649,23 @@ def main():
         "textures": {"layer0": "bloodforge:item/blub_spear_in_hand"}
     })
 
+    # The Throwing Disc (2026-12-13): one model per crafting material. A flat item model, so
+    # in flight (an item display laid flat and spun by the plugin) it is a spinning blade.
+    for kind, src_name in [("copper", "copper_ingot"), ("iron", "iron_ingot"), ("gold", "gold_ingot"),
+                           ("diamond", "diamond"), ("netherite", "netherite_ingot")]:
+        name = kind + "_disc"
+        _, _, ppx = read_png(os.path.join(tex_in, src_name + ".png"))
+        dw, dh, dpx = throwing_disc(ppx)
+        write_png(os.path.join(OUT, "assets/bloodforge/textures/item/%s.png" % name), dw, dh, dpx)
+        write_json(os.path.join(OUT, "assets/bloodforge/items/%s.json" % name), {
+            "model": {"type": "minecraft:model", "model": "bloodforge:item/%s" % name}
+        })
+        write_json(os.path.join(OUT, "assets/bloodforge/models/item/%s.json" % name), {
+            "parent": "minecraft:item/handheld",
+            "textures": {"layer0": "bloodforge:item/%s" % name}
+        })
+        print("  texture %-20s 16x16 (throwing disc, %s)" % (name, src_name))
+
     zip_path = OUT + ".zip"
     if os.path.exists(zip_path):
         os.remove(zip_path)
@@ -598,6 +673,11 @@ def main():
     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
         for root, _, files in os.walk(OUT):
             for fn in files:
+                # Pack files only. 2026-12-13: a stray plugin jar had landed in items/ and the
+                # zip would have shipped it to every player.
+                if not fn.endswith((".json", ".png", ".mcmeta")):
+                    print("  SKIPPED (not a pack file): %s" % os.path.relpath(os.path.join(root, fn), OUT))
+                    continue
                 full = os.path.join(root, fn)
                 z.write(full, os.path.relpath(full, OUT))
 
