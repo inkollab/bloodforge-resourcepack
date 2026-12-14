@@ -26,7 +26,7 @@ can still read their tier from the weapon's name, upgrade sound and messages.
 - The **Blub Spear** is the copper spear sea-worn to ocean blue at the tip and sea green at the
   hand, with bubbles climbing it from hand to tip (`seaspear` in `build-pack.py`)
 - The five **Throwing Discs** (copper, iron, gold, diamond, netherite) are drawn from nothing
-  (`throwing_disc` in `build-pack.py`): a saw-toothed blade with a hole in the middle, shaded in
+  (`throwing_disc` in `build-pack.py`): a smooth bevelled ring with a hole in the middle (v1.8), shaded in
   the colours of the material's own vanilla item
 - The spear needs two textures (flat for the GUI, `spear_in_hand` for the held model); the
   mace needs one, and keeps the `handheld_mace` model parent for its grip and swing arc

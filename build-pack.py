@@ -411,16 +411,19 @@ def bubble(size, frames, style):
 
 # ---------------------------------------------------------------- throwing disc
 
-DISC_TEETH = 8            # saw teeth around the blade
+DISC_R_OUT = 6.6          # outer edge of the ring
+DISC_R_HOLE = 2.2         # the hole in the middle
 
 
 def throwing_disc(palette_px):
     """
-    The Throwing Disc (2026-12-13), drawn from nothing, seen from above: a bladed ring with a
-    saw-toothed edge, a groove, a grip rim and a hole in the middle, so it reads as a thrown
-    blade and never as a music record. It is shaded in the colours of the material's own
-    vanilla item (copper ingot, iron ingot, gold ingot, diamond, netherite ingot): every opaque
-    colour of that texture, darkest to brightest, is the ramp the shading picks from.
+    The Throwing Disc, drawn from nothing, seen from above. v1.7 (2026-12-13) was a saw blade;
+    v1.8 (2026-12-14) is a smooth bevelled ring with a hole, because Adam wanted it to look like
+    the throwing-disc mods (FoxLitz's, Throwing Discs Plus), which all follow the disc Mojang
+    showed at TwitchCon 2026. Our own drawing in that style, not a copy of any mod texture.
+    It is shaded in the colours of the material's own vanilla item (copper ingot, iron ingot,
+    gold ingot, diamond, netherite ingot): every opaque colour of that texture, darkest to
+    brightest, is the ramp the shading picks from.
     """
     ramp = sorted({p[:3] for p in palette_px if p[3] > 0},
                   key=lambda c: 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2])
@@ -435,24 +438,20 @@ def throwing_disc(palette_px):
         for x in range(size):
             dx, dy = x - c, y - c
             r = math.hypot(dx, dy)
-            ang = math.atan2(dy, dx)
-            # each tooth rises slowly and drops sharply, like a saw blade spun clockwise
-            tooth = ((ang / (2 * math.pi)) * DISC_TEETH) % 1.0
-            edge = 5.2 + 2.6 * tooth
-            light = math.cos(ang - math.radians(-135))   # lit from the upper left
-            if r > edge or r < 1.1:
+            light = math.cos(math.atan2(dy, dx) - math.radians(-135))   # lit from the upper left
+            if r > DISC_R_OUT or r < DISC_R_HOLE:
                 out.append((0, 0, 0, 0))
                 continue
-            if r > edge - 0.75:
-                v = 0.12                                    # outline, so the teeth read
-            elif r > 4.7:
-                v = 0.92 + 0.08 * light                     # the sharpened blade
-            elif r > 3.9:
-                v = 0.25                                    # the groove
-            elif r > 1.9:
-                v = 0.50 + 0.25 * light                     # the body
+            if r > DISC_R_OUT - 0.9:
+                v = 0.10                                    # outer outline
+            elif r < DISC_R_HOLE + 0.8:
+                v = 0.14                                    # dark lip around the hole
+            elif r > DISC_R_OUT - 1.8:
+                v = 0.62 + 0.36 * light                     # bevelled outer rim catches the light
+            elif r < DISC_R_HOLE + 1.7:
+                v = 0.62 - 0.30 * light                     # inner bevel, lit the opposite way
             else:
-                v = 0.08                                    # the grip rim around the hole
+                v = 0.55 + 0.15 * light                     # the flat face
             out.append(shade(v) + (255,))
     return size, size, out
 
@@ -650,7 +649,7 @@ def main():
     })
 
     # The Throwing Disc (2026-12-13): one model per crafting material. A flat item model, so
-    # in flight (an item display laid flat and spun by the plugin) it is a spinning blade.
+    # in flight (an item display laid flat and spun by the plugin) it is a spinning ring.
     for kind, src_name in [("copper", "copper_ingot"), ("iron", "iron_ingot"), ("gold", "gold_ingot"),
                            ("diamond", "diamond"), ("netherite", "netherite_ingot")]:
         name = kind + "_disc"
